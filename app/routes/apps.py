@@ -13,6 +13,18 @@ settings = get_settings()
 router = APIRouter(prefix="/apps", tags=["Applications"])
 
 
+@router.get("", response_model=list[AppResponse], summary="List applications")
+def list_applications(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """List applications owned by the caller (or all applications for Lanyard admins)."""
+    query = db.query(Application)
+    if not current_user.is_admin:
+        query = query.filter(Application.owner_id == current_user.id)
+    return query.order_by(Application.name.asc()).all()
+
+
 @router.post("", response_model=AppResponse, status_code=201)
 @limiter.limit(settings.rate_limit_apps)
 def create_application(

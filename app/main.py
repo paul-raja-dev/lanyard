@@ -1,20 +1,26 @@
 import json
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
 from app.config import get_settings
-from app.database import init_db
+from app.database import Application, SessionLocal, User, init_db
+from app.dependencies import get_current_user
 from app.limiter import limiter
 from app.middleware import audit_log_middleware
 from app.routes import admin, app_admin, apps, auth
-from app.schemas import MessageResponse
+from app.schemas import MeResponse, MessageResponse
 from app.security import build_jwks
 
 settings = get_settings()
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 logging.basicConfig(
     level=getattr(logging, settings.log_level.upper(), logging.INFO),
@@ -27,9 +33,31 @@ logging.basicConfig(
 # ---------------------------------------------------------------------------
 
 
+def _ensure_bootstrap_app() -> None:
+    """Ensure the default lanyard-admin client_id exists so UI/admin login works out of the box."""
+    db = SessionLocal()
+    try:
+        exists = (
+            db.query(Application)
+            .filter(Application.client_id == settings.lanyard_admin_client_id)
+            .first()
+        )
+        if not exists:
+            db.add(
+                Application(
+                    name="Lanyard Admin",
+                    client_id=settings.lanyard_admin_client_id,
+                )
+            )
+            db.commit()
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
+    _ensure_bootstrap_app()
     yield
 
 
@@ -39,6 +67,16 @@ def create_app() -> FastAPI:
         version=settings.app_version,
         lifespan=lifespan,
     )
+
+    # CORS for external client apps
+    if settings.cors_origins:
+        application.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origins,
+            allow_credentials=True,
+            allow_methods=["*"],
+            allow_headers=["*"],
+        )
 
     # Rate limiting
     application.state.limiter = limiter
@@ -72,9 +110,23 @@ def create_app() -> FastAPI:
     def health_check():
         return {"msg": "Healthy and connection is good"}
 
+    @application.get("/me", response_model=MeResponse, tags=["Auth"])
+    def get_me(current_user: User = Depends(get_current_user)):
+        return current_user
+
     @application.get("/.well-known/jwks.json", tags=["System"])
     def get_jwks():
         return build_jwks()
+
+    # Optional Web UI (controlled by UI_ENABLED)
+    if settings.ui_enabled and STATIC_DIR.is_dir():
+        application.mount(
+            "/static", StaticFiles(directory=str(STATIC_DIR)), name="static"
+        )
+
+        @application.get("/", include_in_schema=False)
+        def serve_ui():
+            return FileResponse(STATIC_DIR / "index.html")
 
     return application
 

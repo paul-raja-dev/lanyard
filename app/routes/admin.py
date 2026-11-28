@@ -1,10 +1,16 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
-from app.database import AuditLog, User, get_db
+from app.database import Application, AuditLog, User, get_db
 from app.dependencies import require_admin
-from app.rbac import ROLE_PERMISSIONS, resolve_permissions
-from app.schemas import AuditLogListResponse, UserResponse, UserRoleUpdate
+from app.rbac import ROLE_PERMISSIONS
+from app.schemas import (
+    AdminStatsResponse,
+    AdminUserListResponse,
+    AuditLogListResponse,
+    UserResponse,
+    UserRoleUpdate,
+)
 
 router = APIRouter(
     prefix="/admin",
@@ -13,14 +19,68 @@ router = APIRouter(
 )
 
 
-@router.get("/logs", response_model=AuditLogListResponse, summary="Get audit logs")
-def get_audit_logs(
+@router.get("/stats", response_model=AdminStatsResponse, summary="Get admin dashboard stats")
+def get_admin_stats(db: Session = Depends(get_db)):
+    """Return high-level counts for the Lanyard admin dashboard."""
+    return {
+        "total_users": db.query(User).count(),
+        "total_apps": db.query(Application).count(),
+        "total_logs": db.query(AuditLog).count(),
+        "recent_errors": db.query(AuditLog).filter(AuditLog.status_code >= 400).count(),
+    }
+
+
+@router.get("/users", response_model=AdminUserListResponse, summary="List users")
+def list_users(
+    email: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ):
-    """Return paginated HTTP request/audit logs (Lanyard admin only)."""
+    """Return paginated users (optionally filtered by email substring)."""
+    query = db.query(User)
+    if email:
+        query = query.filter(User.email.ilike(f"%{email}%"))
+
+    total = query.count()
+    items = (
+        query.order_by(User.created_at.desc())
+        .offset(offset)
+        .limit(limit)
+        .all()
+    )
+    return {
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+        "items": items,
+    }
+
+
+@router.get("/logs", response_model=AuditLogListResponse, summary="Get audit logs")
+def get_audit_logs(
+    method: str | None = Query(default=None),
+    path: str | None = Query(default=None),
+    status_code: int | None = Query(default=None),
+    user_id: str | None = Query(default=None),
+    client_ip: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+):
+    """Return paginated HTTP request/audit logs with optional filters (Lanyard admin only)."""
     query = db.query(AuditLog)
+    if method:
+        query = query.filter(AuditLog.method == method.upper())
+    if path:
+        query = query.filter(AuditLog.path.ilike(f"%{path}%"))
+    if status_code is not None:
+        query = query.filter(AuditLog.status_code == status_code)
+    if user_id:
+        query = query.filter(AuditLog.user_id == user_id)
+    if client_ip:
+        query = query.filter(AuditLog.client_ip == client_ip)
+
     total = query.count()
     items = (
         query.order_by(AuditLog.created_at.desc())

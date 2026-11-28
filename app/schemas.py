@@ -63,6 +63,28 @@ class UserResponse(BaseModel):
     permissions: list[str]
 
 
+class MeResponse(UserResponse):
+    is_admin: bool = False
+
+
+class AdminUserItem(MeResponse):
+    created_at: datetime | None = None
+
+
+class AdminUserListResponse(BaseModel):
+    total: int
+    limit: int
+    offset: int
+    items: list[AdminUserItem]
+
+
+class AdminStatsResponse(BaseModel):
+    total_users: int
+    total_apps: int
+    total_logs: int
+    recent_errors: int
+
+
 class UserRoleUpdate(BaseModel):
     role: str
     permissions: list[str] | None = None
