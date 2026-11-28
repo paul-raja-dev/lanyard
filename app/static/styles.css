@@ -52,17 +52,16 @@ a:hover {
   align-items: center;
   justify-content: center;
   padding: 40px 24px;
-  background: #fafafa;
+  background: #ffffff;
 }
 
 .auth-box {
   width: 100%;
-  max-width: 460px;
-  background: #ffffff;
-  border: 1px solid #ececec;
-  border-radius: 6px;
-  padding: 52px 44px 44px 44px;
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.05);
+  max-width: 420px;
+  background: transparent;
+  border: none;
+  padding: 0;
+  box-shadow: none;
 }
 
 .auth-title {
