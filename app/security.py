@@ -114,6 +114,8 @@ def create_access_token(
     email: str,
     client_id: str,
     is_admin: bool = False,
+    role: str = "user",
+    permissions: list[str] | None = None,
 ) -> str:
     settings = get_settings()
     kid, private_key = get_active_signing_key()
@@ -124,6 +126,8 @@ def create_access_token(
         "aud": client_id,
         "iss": settings.issuer,
         "is_admin": is_admin,
+        "role": role,
+        "permissions": permissions or [],
         "iat": now,
         "exp": now + timedelta(minutes=settings.access_token_expire_minutes),
     }
