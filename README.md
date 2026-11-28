@@ -45,11 +45,12 @@ lanyard/
 │   └── versions/
 │       ├── 0001_initial_schema.py
 │       ├── 0002_add_admin_and_audit_logs.py
-│       └── 0003_add_rbac.py
+│       ├── 0003_add_rbac.py
+│       └── 0004_add_app_ownership.py
 ├── app/
 │   ├── config.py          # Pydantic-settings (reads .env)
 │   ├── database.py        # SQLAlchemy models & session
-│   ├── dependencies.py    # require_admin + get_current_user FastAPI guards
+│   ├── dependencies.py    # require_admin, require_app_owner, get_current_user
 │   ├── limiter.py         # SlowAPI + Redis rate limiter & IP/email keys
 │   ├── main.py            # App factory, lifespan, middleware, system routes
 │   ├── middleware.py      # HTTP request/audit logging middleware
@@ -58,7 +59,8 @@ lanyard/
 │   ├── security.py        # JWT, JWKS, password, and token helpers
 │   └── routes/
 │       ├── admin.py       # /admin/logs, /admin/users/{id}/role (admin only)
-│       ├── apps.py        # /apps
+│       ├── app_admin.py   # /apps/{client_id}/users (app owner or admin)
+│       ├── apps.py        # /apps (authenticated)
 │       └── auth.py        # /register  /login  /refresh  /logout
 ├── scripts/
 │   ├── create_admin.py    # Create or promote a Lanyard admin user
@@ -128,9 +130,17 @@ Interactive docs: <http://localhost:8000/docs>
 
 ### Applications
 
-| Method | Path | Rate Limit | Description |
-|---|---|---|---|
-| `POST` | `/apps` | `5/minute` | Register a client application |
+| Method | Path | Rate Limit | Auth | Description |
+|---|---|---|---|---|
+| `POST` | `/apps` | `5/minute` | Bearer JWT | Register a client application (caller becomes owner) |
+
+### App Management (App Owner or Lanyard Admin)
+
+| Method | Path | Description |
+|---|---|---|
+| `PATCH` | `/apps/{client_id}/users/{user_id}/role` | Assign or update a user's per-app role and extra permissions |
+| `DELETE` | `/apps/{client_id}/users/{user_id}/role` | Remove per-app role override (user reverts to global role) |
+| `GET` | `/apps/{client_id}/users` | List all per-app role assignments for this app |
 
 ### Auth
 
@@ -178,9 +188,24 @@ Every access token contains `role` and `permissions` claims that client apps can
 | `moderator` | `profile:read`, `content:moderate` |
 | `admin` | `*` |
 
-Extra per-user permissions (stored in `users.permissions`) are merged on top of the role's base set when the token is issued.
+Extra per-user permissions (stored in `app_user_roles.permissions` or `users.permissions`) are merged on top of the role's base set when the token is issued.
 
-### Assigning a role (admin only)
+When a user logs into or refreshes tokens for a `client_id`, Lanyard checks `app_user_roles` for `(client_id, user_id)` first. If a per-app assignment exists, it is used; otherwise Lanyard falls back to the user's global `users.role` and `users.permissions`.
+
+### Assigning a role per app (app owner or admin)
+
+```bash
+PATCH /apps/{client_id}/users/{user_id}/role
+Authorization: Bearer <app-owner-or-admin-token>
+Content-Type: application/json
+
+{
+  "role": "moderator",
+  "permissions": ["content:flag"]
+}
+```
+
+### Assigning a global default role (Lanyard admin only)
 
 ```bash
 PATCH /admin/users/{user_id}/role
@@ -239,4 +264,4 @@ Client                        Lanyard
 - **`.env`, `*.pem`, and `alembic.ini` are gitignored** — never commit credentials or private keys.
 - Refresh tokens are stored **hashed** (SHA-256); raw tokens never touch the database.
 - Access tokens expire in **15 minutes** by default; adjust via `ACCESS_TOKEN_EXPIRE_MINUTES`.
-- `POST /register` always creates `role="user"` with no extra permissions; roles can only be elevated via `PATCH /admin/users/{user_id}/role` by a Lanyard admin.
+- `POST /register` always creates `role="user"` with no extra permissions; per-app roles are managed by the app owner via `PATCH /apps/{client_id}/users/{user_id}/role`, and global default roles via `PATCH /admin/users/{user_id}/role` by a Lanyard admin.
