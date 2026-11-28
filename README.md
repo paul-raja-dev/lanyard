@@ -1,7 +1,23 @@
 # Lanyard Auth Service
 
 A lightweight **OAuth 2.0-style authentication service** built with FastAPI.  
-Issues RS256-signed JWT access tokens, rotating refresh tokens with reuse detection, multi-key JWKS rotation, Redis-backed rate limiting, and admin-only audit logging.
+Issues RS256-signed JWT access tokens, rotating refresh tokens with reuse detection, multi-key JWKS rotation, Redis-backed rate limiting, admin-only audit logging, and **RBAC claims** for downstream client apps.
+
+---
+
+## Features
+
+| Feature | Detail |
+|---|---|
+| **RS256 JWT + Multi-Key JWKS** | Asymmetric signing with `kid` headers; all active and retiring public keys served dynamically at `/.well-known/jwks.json` |
+| **Refresh Token Rotation & Reuse Detection** | Tokens are grouped into families (`family_id`); replaying a revoked token invalidates the entire family and forces logout |
+| **Password Hashing** | Argon2 via `pwdlib` |
+| **Multi-Tenant Client Apps** | Client applications register with a unique `client_id` |
+| **PostgreSQL + Alembic** | SQLAlchemy ORM backed by PostgreSQL with versioned Alembic migrations |
+| **Redis-Backed Rate Limiting** | Configurable per-endpoint throttling via `slowapi` (dual IP + email limiting on `/login`) |
+| **Audit Logging Middleware** | Logs every request/response (`X-Request-ID`, method, path, status, IP, `user_id`, duration) to stdout and PostgreSQL `audit_logs` |
+| **Lanyard Admin Access** | Admin users (`is_admin=True`) verified via RS256 Bearer JWTs can query `/admin/logs` and manage user roles |
+| **RBAC Claims in JWT** | `role` and `permissions` embedded in every access token; client apps enforce authorisation statelessly without calling back to Lanyard |
 
 ---
 
@@ -28,18 +44,20 @@ lanyard/
 │   ├── env.py
 │   └── versions/
 │       ├── 0001_initial_schema.py
-│       └── 0002_add_admin_and_audit_logs.py
+│       ├── 0002_add_admin_and_audit_logs.py
+│       └── 0003_add_rbac.py
 ├── app/
 │   ├── config.py          # Pydantic-settings (reads .env)
 │   ├── database.py        # SQLAlchemy models & session
-│   ├── dependencies.py    # Admin Bearer JWT guard (require_admin)
+│   ├── dependencies.py    # require_admin + get_current_user FastAPI guards
 │   ├── limiter.py         # SlowAPI + Redis rate limiter & IP/email keys
 │   ├── main.py            # App factory, lifespan, middleware, system routes
 │   ├── middleware.py      # HTTP request/audit logging middleware
+│   ├── rbac.py            # ROLE_PERMISSIONS mapping + resolve_permissions helper
 │   ├── schemas.py         # Pydantic request/response schemas
 │   ├── security.py        # JWT, JWKS, password, and token helpers
 │   └── routes/
-│       ├── admin.py       # /admin/logs (admin only)
+│       ├── admin.py       # /admin/logs, /admin/users/{id}/role (admin only)
 │       ├── apps.py        # /apps
 │       └── auth.py        # /register  /login  /refresh  /logout
 ├── scripts/
@@ -127,7 +145,59 @@ Interactive docs: <http://localhost:8000/docs>
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/admin/logs` | Query paginated `audit_logs` (filterable by `method`, `path`, `status_code`, `user_id`, `client_ip`) |
+| `GET` | `/admin/logs` | Query paginated `audit_logs` |
+| `PATCH` | `/admin/users/{user_id}/role` | Update a user's role and extra permissions |
+
+---
+
+## RBAC Claims
+
+Every access token contains `role` and `permissions` claims that client apps can use to gate their own features statelessly (no callback to Lanyard required).
+
+### JWT payload example
+
+```json
+{
+  "sub": "3749...",
+  "email": "alice@example.com",
+  "aud": "my-app",
+  "iss": "http://localhost:8000",
+  "is_admin": false,
+  "role": "user",
+  "permissions": ["profile:read"],
+  "iat": 1234567890,
+  "exp": 1234568790
+}
+```
+
+### Built-in roles
+
+| Role | Base permissions |
+|---|---|
+| `user` | `profile:read` |
+| `moderator` | `profile:read`, `content:moderate` |
+| `admin` | `*` |
+
+Extra per-user permissions (stored in `users.permissions`) are merged on top of the role's base set when the token is issued.
+
+### Assigning a role (admin only)
+
+```bash
+PATCH /admin/users/{user_id}/role
+Authorization: Bearer <admin-token>
+Content-Type: application/json
+
+{
+  "role": "moderator",
+  "permissions": ["content:flag"]
+}
+```
+
+Changes take effect on the user's **next login or token refresh** (access tokens are short-lived so stale claims expire naturally).
+
+### Verifying tokens in client apps
+
+Client apps fetch `/.well-known/jwks.json` to get the public key set and verify the RS256 signature. Libraries such as `python-jose`, `jsonwebtoken` (Node), or any JWKS-aware JWT library handle this automatically.
 
 ---
 
@@ -169,4 +239,4 @@ Client                        Lanyard
 - **`.env`, `*.pem`, and `alembic.ini` are gitignored** — never commit credentials or private keys.
 - Refresh tokens are stored **hashed** (SHA-256); raw tokens never touch the database.
 - Access tokens expire in **15 minutes** by default; adjust via `ACCESS_TOKEN_EXPIRE_MINUTES`.
-- `POST /register` always creates non-admin users (`is_admin=False`); admins can only be created or promoted via `scripts/create_admin.py`.
+- `POST /register` always creates `role="user"` with no extra permissions; roles can only be elevated via `PATCH /admin/users/{user_id}/role` by a Lanyard admin.
