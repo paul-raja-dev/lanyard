@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import Application, RefreshToken, User, get_db
+from app.database import Application, AppUserRole, RefreshToken, User, get_db
 from app.limiter import get_login_email_key, limiter
 from app.rbac import resolve_permissions
 from app.schemas import (
@@ -26,6 +26,23 @@ from app.security import (
 
 settings = get_settings()
 router = APIRouter(tags=["Auth"])
+
+
+def _resolve_user_app_claims(
+    db: Session, user: User, client_id: str
+) -> tuple[str, list[str]]:
+    """Resolve role and permissions for a user in the context of client_id."""
+    app_role = (
+        db.query(AppUserRole)
+        .filter(
+            AppUserRole.client_id == client_id,
+            AppUserRole.user_id == user.id,
+        )
+        .first()
+    )
+    if app_role:
+        return app_role.role, resolve_permissions(app_role.role, app_role.permissions)
+    return user.role, resolve_permissions(user.role, user.permissions)
 
 
 # ---------------------------------------------------------------------------
@@ -89,13 +106,14 @@ def login(
 
     # 3. Issue tokens — start a new token family
     family_id = str(uuid.uuid4())
+    role, permissions = _resolve_user_app_claims(db, user, app_record.client_id)
     access_token = create_access_token(
         user.id,
         user.email,
         app_record.client_id,
         is_admin=user.is_admin,
-        role=user.role,
-        permissions=resolve_permissions(user.role, user.permissions),
+        role=role,
+        permissions=permissions,
     )
     raw_refresh, hashed_refresh = generate_refresh_token()
 
@@ -161,13 +179,14 @@ def refresh_tokens(
 
     # Rotate: revoke old, issue new — keep the same family
     stored.revoked = True
+    role, permissions = _resolve_user_app_claims(db, user, stored.client_id)
     access_token = create_access_token(
         user.id,
         user.email,
         stored.client_id,
         is_admin=user.is_admin,
-        role=user.role,
-        permissions=resolve_permissions(user.role, user.permissions),
+        role=role,
+        permissions=permissions,
     )
     raw_refresh, hashed_refresh = generate_refresh_token()
 
