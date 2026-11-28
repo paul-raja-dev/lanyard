@@ -21,6 +21,7 @@ const state = {
     offset: 0,
     filters: { method: "", path: "", status_code: "", client_ip: "", user_id: "" },
     items: [],
+    selectedIds: new Set(),
   },
 };
 
@@ -659,13 +660,33 @@ async function loadLogs() {
   if (filters.user_id) q.set("user_id", filters.user_id);
 
   const data = await apiFetch(`/admin/logs?${q.toString()}`);
-  state.logs = { ...state.logs, ...data, filters };
+  state.logs = {
+    ...state.logs,
+    ...data,
+    filters,
+    selectedIds: new Set(),
+  };
 }
 
 function statusBadge(code) {
   if (code >= 500) return `<span class="badge badge-5xx">${code}</span>`;
   if (code >= 400) return `<span class="badge badge-4xx">${code}</span>`;
   return `<span class="badge badge-2xx">${code}</span>`;
+}
+
+function syncLogSelectionUI() {
+  const count = state.logs.selectedIds.size;
+  const delBtn = document.getElementById("logs-delete-selected");
+  if (delBtn) {
+    delBtn.disabled = count === 0;
+    delBtn.textContent = count > 0 ? `Delete Selected (${count})` : "Delete Selected";
+  }
+  const selectAll = document.getElementById("logs-select-all");
+  if (selectAll && state.logs.items.length > 0) {
+    selectAll.checked = state.logs.items.every((item) =>
+      state.logs.selectedIds.has(item.id)
+    );
+  }
 }
 
 async function renderLogs() {
@@ -675,15 +696,25 @@ async function renderLogs() {
   }
   await loadLogs();
 
-  const { total, limit, offset, filters, items } = state.logs;
+  const { total, limit, offset, filters, items, selectedIds } = state.logs;
   const pageEnd = Math.min(offset + limit, total);
 
   appEl.innerHTML = renderShell(
     "/logs",
     `
-      <div class="page-header">
-        <h1 class="page-title">Audit Logs</h1>
-        <p class="page-subtitle">Inspect and filter HTTP request activity across Lanyard.</p>
+      <div class="page-header" style="display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap;">
+        <div>
+          <h1 class="page-title">Audit Logs</h1>
+          <p class="page-subtitle">Inspect, filter, and manage HTTP request activity across Lanyard.</p>
+        </div>
+        <div style="display: flex; gap: 8px; align-items: center;">
+          <button id="logs-delete-selected" class="btn-danger-sm" style="height: 34px; padding: 0 14px;" ${selectedIds.size === 0 ? "disabled" : ""}>
+            Delete Selected
+          </button>
+          <button id="logs-clear-all" class="btn-danger-sm" style="height: 34px; padding: 0 14px;" ${total === 0 ? "disabled" : ""}>
+            Clear All Logs
+          </button>
+        </div>
       </div>
 
       <div class="card">
@@ -723,6 +754,9 @@ async function renderLogs() {
           <table>
             <thead>
               <tr>
+                <th style="width: 36px;">
+                  <input type="checkbox" id="logs-select-all" aria-label="Select all logs on page" ${items.length === 0 ? "disabled" : ""} />
+                </th>
                 <th>Time</th>
                 <th>Method</th>
                 <th>Path</th>
@@ -739,6 +773,9 @@ async function renderLogs() {
                       .map(
                         (log) => `
                   <tr>
+                    <td>
+                      <input type="checkbox" class="log-row-cb" data-id="${escapeHtml(log.id)}" ${selectedIds.has(log.id) ? "checked" : ""} />
+                    </td>
                     <td class="mono" style="white-space: nowrap; color: var(--text-muted);">${new Date(log.created_at).toLocaleString()}</td>
                     <td class="mono"><strong>${escapeHtml(log.method)}</strong></td>
                     <td class="mono">${escapeHtml(log.path)}</td>
@@ -750,7 +787,7 @@ async function renderLogs() {
                 `
                       )
                       .join("")
-                  : `<tr><td colspan="7" class="empty-state">No audit logs match your filters.</td></tr>`
+                  : `<tr><td colspan="8" class="empty-state">No audit logs match your filters.</td></tr>`
               }
             </tbody>
           </table>
@@ -768,6 +805,63 @@ async function renderLogs() {
   );
 
   bindShellEvents();
+
+  const selectAllEl = document.getElementById("logs-select-all");
+  if (selectAllEl) {
+    selectAllEl.addEventListener("change", () => {
+      document.querySelectorAll(".log-row-cb").forEach((cb) => {
+        cb.checked = selectAllEl.checked;
+        if (selectAllEl.checked) {
+          state.logs.selectedIds.add(cb.dataset.id);
+        } else {
+          state.logs.selectedIds.delete(cb.dataset.id);
+        }
+      });
+      syncLogSelectionUI();
+    });
+  }
+
+  document.querySelectorAll(".log-row-cb").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      if (cb.checked) {
+        state.logs.selectedIds.add(cb.dataset.id);
+      } else {
+        state.logs.selectedIds.delete(cb.dataset.id);
+      }
+      syncLogSelectionUI();
+    });
+  });
+
+  document.getElementById("logs-delete-selected").addEventListener("click", async () => {
+    const ids = Array.from(state.logs.selectedIds);
+    if (!ids.length) return;
+    if (!confirm(`Delete ${ids.length} selected audit log(s)?`)) return;
+    try {
+      const res = await apiFetch("/admin/logs/bulk-delete", {
+        method: "POST",
+        body: JSON.stringify({ ids }),
+      });
+      toast(`Deleted ${res.deleted} log(s)`);
+      if (state.logs.offset > 0 && ids.length >= state.logs.items.length) {
+        state.logs.offset = Math.max(0, state.logs.offset - state.logs.limit);
+      }
+      await renderLogs();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  document.getElementById("logs-clear-all").addEventListener("click", async () => {
+    if (!confirm("Clear ALL audit logs? This action cannot be undone.")) return;
+    try {
+      const res = await apiFetch("/admin/logs", { method: "DELETE" });
+      toast(`Cleared ${res.deleted} log(s)`);
+      state.logs.offset = 0;
+      await renderLogs();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
 
   document.getElementById("log-filter-form").addEventListener("submit", async (e) => {
     e.preventDefault();

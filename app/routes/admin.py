@@ -7,6 +7,8 @@ from app.rbac import ROLE_PERMISSIONS
 from app.schemas import (
     AdminStatsResponse,
     AdminUserListResponse,
+    AuditLogDeleteRequest,
+    AuditLogDeleteResponse,
     AuditLogListResponse,
     UserResponse,
     UserRoleUpdate,
@@ -94,6 +96,39 @@ def get_audit_logs(
         "offset": offset,
         "items": items,
     }
+
+
+@router.post(
+    "/logs/bulk-delete",
+    response_model=AuditLogDeleteResponse,
+    summary="Delete selected audit logs",
+)
+def bulk_delete_audit_logs(
+    data: AuditLogDeleteRequest,
+    db: Session = Depends(get_db),
+):
+    """Delete specific audit log rows by ID (Lanyard admin only)."""
+    if not data.ids:
+        return {"deleted": 0}
+    deleted = (
+        db.query(AuditLog)
+        .filter(AuditLog.id.in_(data.ids))
+        .delete(synchronize_session=False)
+    )
+    db.commit()
+    return {"deleted": deleted}
+
+
+@router.delete(
+    "/logs",
+    response_model=AuditLogDeleteResponse,
+    summary="Clear all audit logs",
+)
+def clear_all_audit_logs(db: Session = Depends(get_db)):
+    """Delete all audit log rows (Lanyard admin only)."""
+    deleted = db.query(AuditLog).delete(synchronize_session=False)
+    db.commit()
+    return {"deleted": deleted}
 
 
 @router.patch(

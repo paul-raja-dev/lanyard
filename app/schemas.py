@@ -121,3 +121,11 @@ class AuditLogListResponse(BaseModel):
     limit: int
     offset: int
     items: list[AuditLogResponse]
+
+
+class AuditLogDeleteRequest(BaseModel):
+    ids: list[str]
+
+
+class AuditLogDeleteResponse(BaseModel):
+    deleted: int
