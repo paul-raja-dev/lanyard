@@ -10,7 +10,7 @@ from app.config import get_settings
 from app.database import init_db
 from app.limiter import limiter
 from app.middleware import audit_log_middleware
-from app.routes import admin, apps, auth
+from app.routes import admin, app_admin, apps, auth
 from app.schemas import MessageResponse
 from app.security import build_jwks
 
@@ -64,6 +64,7 @@ def create_app() -> FastAPI:
     # Routers
     application.include_router(auth.router)
     application.include_router(apps.router)
+    application.include_router(app_admin.router)
     application.include_router(admin.router)
 
     # System / discovery endpoints
