@@ -18,16 +18,9 @@ Issues RS256-signed JWT access tokens, rotating refresh tokens with reuse detect
 | **Audit Logging Middleware** | Logs every request/response (`X-Request-ID`, method, path, status, IP, `user_id`, duration) to stdout and PostgreSQL `audit_logs` |
 | **Lanyard Admin Access** | Admin users (`is_admin=True`) verified via RS256 Bearer JWTs can query `/admin/logs` and manage user roles |
 | **RBAC Claims in JWT** | `role` and `permissions` embedded in every access token; client apps enforce authorisation statelessly without calling back to Lanyard |
+| **Optional Web UI** | Built-in minimalist Web UI (Login, Register, Apps & Per-App RBAC, Admin Dashboard, Filterable Logs) toggled via `UI_ENABLED=true/false` |
 
 ---
-
-## Features
-
-| Feature | Detail |
-|---|---|
-| **RS256 JWT + Multi-Key JWKS** | Asymmetric signing with `kid` headers; all active and retiring public keys served dynamically at `/.well-known/jwks.json` |
-| **Refresh Token Rotation & Reuse Detection** | Tokens are grouped into families (`family_id`); replaying a revoked token invalidates the entire family and forces logout |
-| **Password Hashing** | Argon2 via `pwdlib` |
 | **Multi-Tenant Client Apps** | Client applications register with a unique `client_id` |
 | **PostgreSQL + Alembic** | SQLAlchemy ORM backed by PostgreSQL with versioned Alembic migrations |
 | **Redis-Backed Rate Limiting** | Configurable per-endpoint throttling via `slowapi` (dual IP + email limiting on `/login`) |
@@ -132,6 +125,7 @@ Interactive docs: <http://localhost:8000/docs>
 
 | Method | Path | Rate Limit | Auth | Description |
 |---|---|---|---|---|
+| `GET` | `/apps` | Unthrottled | Bearer JWT | List applications owned by caller (or all if admin) |
 | `POST` | `/apps` | `5/minute` | Bearer JWT | Register a client application (caller becomes owner) |
 
 ### App Management (App Owner or Lanyard Admin)
@@ -150,13 +144,16 @@ Interactive docs: <http://localhost:8000/docs>
 | `POST` | `/login` | `10/minute` (IP + email) | Authenticate -> access + refresh tokens |
 | `POST` | `/refresh` | `30/minute` | Rotate refresh token (with reuse detection) |
 | `POST` | `/logout` | `20/minute` | Revoke the entire refresh token family |
+| `GET` | `/me` | Unthrottled | Return authenticated user profile & role claims |
 
 ### Admin (Bearer JWT with `is_admin=True`)
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/admin/logs` | Query paginated `audit_logs` |
-| `PATCH` | `/admin/users/{user_id}/role` | Update a user's role and extra permissions |
+| `GET` | `/admin/stats` | High-level counts (users, apps, logs, 4xx/5xx events) |
+| `GET` | `/admin/users` | Paginated users list (filterable by `email`) |
+| `GET` | `/admin/logs` | Query paginated `audit_logs` (filterable by `method`, `path`, `status_code`, `user_id`, `client_ip`) |
+| `PATCH` | `/admin/users/{user_id}/role` | Update a user's global role and extra permissions |
 
 ---
 
