@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     JSON,
     String,
+    UniqueConstraint,
     create_engine,
 )
 from sqlalchemy.orm import declarative_base, sessionmaker
@@ -38,6 +39,29 @@ class Application(Base):
     id = Column(String, primary_key=True, default=_uuid)
     name = Column(String, nullable=False)
     client_id = Column(String, unique=True, index=True, nullable=False)
+    owner_id = Column(String, ForeignKey("users.id"), nullable=True)
+
+
+class AppUserRole(Base):
+    """Per-app role overrides for a user.
+
+    When a user logs into a specific client_id, their JWT role/permissions
+    come from here (if a row exists), otherwise from users.role/permissions.
+    """
+
+    __tablename__ = "app_user_roles"
+
+    id = Column(String, primary_key=True, default=_uuid)
+    client_id = Column(
+        String, ForeignKey("applications.client_id"), nullable=False, index=True
+    )
+    user_id = Column(String, ForeignKey("users.id"), nullable=False, index=True)
+    role = Column(String, nullable=False)
+    permissions = Column(JSON, nullable=False, default=list)
+
+    __table_args__ = (
+        UniqueConstraint("client_id", "user_id", name="uq_app_user_role"),
+    )
 
 
 class User(Base):
