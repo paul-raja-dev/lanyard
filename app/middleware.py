@@ -25,6 +25,15 @@ def _extract_user_id(request: Request) -> str | None:
         return None
 
 
+def _is_excluded_from_db(path: str, exclude_paths: list[str]) -> bool:
+    """Skip DB audit persistence for health checks and static/UI asset fetches."""
+    if path in exclude_paths:
+        return True
+    if path in ("/", "/favicon.ico") or path.startswith("/static/"):
+        return True
+    return False
+
+
 async def audit_log_middleware(request: Request, call_next):
     """Log every HTTP request to stdout and persist to PostgreSQL audit_logs."""
     settings = get_settings()
@@ -63,7 +72,7 @@ async def audit_log_middleware(request: Request, call_next):
         request_id,
     )
 
-    if path not in settings.audit_log_exclude_paths:
+    if not _is_excluded_from_db(path, settings.audit_log_exclude_paths):
         db = SessionLocal()
         try:
             db.add(
