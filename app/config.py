@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     lanyard_admin_client_id: str = "lanyard-admin"
 
+    # --- Web UI & CORS ---
+    ui_enabled: bool = True
+    cors_origins: list[str] = ["*"]
+
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 
 
