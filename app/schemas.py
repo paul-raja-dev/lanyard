@@ -38,8 +38,17 @@ class AppResponse(BaseModel):
 
 
 class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     id: str
     email: EmailStr
+    role: str
+    permissions: list[str]
+
+
+class UserRoleUpdate(BaseModel):
+    role: str
+    permissions: list[str] | None = None
 
 
 class TokenResponse(BaseModel):

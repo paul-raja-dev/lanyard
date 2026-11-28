@@ -9,11 +9,11 @@ from app.security import decode_access_token
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
-def require_admin(
-    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
-    db: Session = Depends(get_db),
+def _extract_user_from_token(
+    credentials: HTTPAuthorizationCredentials | None,
+    db: Session,
 ) -> User:
-    """Verify RS256 Bearer JWT and confirm the user is an active Lanyard admin."""
+    """Shared logic: decode Bearer JWT and load User from DB."""
     if not credentials or credentials.scheme.lower() != "bearer":
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -36,10 +36,32 @@ def require_admin(
         )
 
     user = db.query(User).filter(User.id == user_id).first()
-    if not user or not user.is_admin:
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User not found",
+        )
+    return user
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    """Verify RS256 Bearer JWT and return the authenticated User."""
+    return _extract_user_from_token(credentials, db)
+
+
+def require_admin(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+    db: Session = Depends(get_db),
+) -> User:
+    """Verify RS256 Bearer JWT and confirm the user is an active Lanyard admin."""
+    user = _extract_user_from_token(credentials, db)
+    if not user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Lanyard admin access required",
         )
-
     return user
+

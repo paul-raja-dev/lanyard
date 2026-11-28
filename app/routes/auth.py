@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.database import Application, RefreshToken, User, get_db
 from app.limiter import get_login_email_key, limiter
+from app.rbac import resolve_permissions
 from app.schemas import (
     MessageResponse,
     RefreshRequest,
@@ -48,11 +49,16 @@ def register(
     if db.query(User).filter(User.email == data.email).first():
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    user = User(email=data.email, hashed_password=hash_password(data.password))
+    user = User(
+        email=data.email,
+        hashed_password=hash_password(data.password),
+        role="user",
+        permissions=[],
+    )
     db.add(user)
     db.commit()
     db.refresh(user)
-    return {"id": user.id, "email": user.email}
+    return user
 
 
 # ---------------------------------------------------------------------------
@@ -88,6 +94,8 @@ def login(
         user.email,
         app_record.client_id,
         is_admin=user.is_admin,
+        role=user.role,
+        permissions=resolve_permissions(user.role, user.permissions),
     )
     raw_refresh, hashed_refresh = generate_refresh_token()
 
@@ -158,6 +166,8 @@ def refresh_tokens(
         user.email,
         stored.client_id,
         is_admin=user.is_admin,
+        role=user.role,
+        permissions=resolve_permissions(user.role, user.permissions),
     )
     raw_refresh, hashed_refresh = generate_refresh_token()
 
