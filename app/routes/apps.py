@@ -4,7 +4,8 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.database import Application, get_db
+from app.database import Application, User, get_db
+from app.dependencies import get_current_user
 from app.limiter import limiter
 from app.schemas import AppCreate, AppResponse
 
@@ -18,12 +19,17 @@ def create_application(
     request: Request,
     response: Response,
     data: AppCreate,
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Register a new client application and return its ``client_id``."""
+    """Register a new client application owned by the authenticated user."""
     client_id = f"client_{secrets.token_urlsafe(12)}"
-    app = Application(name=data.name, client_id=client_id)
+    app = Application(
+        name=data.name,
+        client_id=client_id,
+        owner_id=current_user.id,
+    )
     db.add(app)
     db.commit()
     db.refresh(app)
-    return {"name": app.name, "client_id": app.client_id}
+    return app

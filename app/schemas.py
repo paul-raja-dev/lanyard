@@ -33,8 +33,25 @@ class RefreshRequest(BaseModel):
 
 
 class AppResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
     name: str
     client_id: str
+    owner_id: str | None = None
+
+
+class AppUserRoleUpsert(BaseModel):
+    role: str
+    permissions: list[str] | None = None
+
+
+class AppUserRoleResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    client_id: str
+    user_id: str
+    role: str
+    permissions: list[str]
 
 
 class UserResponse(BaseModel):
