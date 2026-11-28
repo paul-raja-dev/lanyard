@@ -24,7 +24,8 @@
   box-sizing: border-box;
 }
 
-html, body {
+html, body, #app {
+  width: 100%;
   margin: 0;
   padding: 0;
   font-family: var(--font);
@@ -58,6 +59,7 @@ a:hover {
 .auth-box {
   width: 100%;
   max-width: 300px;
+  margin: 0 auto;
   background: transparent;
   border: none;
   padding: 0;
