@@ -266,7 +266,6 @@ python -m pytest -v
 
 ## Security Notes
 
-- **`.env`, `*.pem`, and `alembic.ini` are gitignored** — never commit credentials or private keys.
 - Refresh tokens are stored **hashed** (SHA-256); raw tokens never touch the database.
 - Access tokens expire in **15 minutes** by default; adjust via `ACCESS_TOKEN_EXPIRE_MINUTES`.
 - `POST /register` always creates `role="user"` with `is_admin=False`. Per-app roles are managed by app owners via `PATCH /apps/{client_id}/users/{user_id}/role`, and Lanyard admins are created only via `scripts/create_admin.py`.
