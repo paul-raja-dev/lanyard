@@ -5,6 +5,7 @@ import uuid
 # Ensure tests never try to connect to an external PostgreSQL or Redis server
 os.environ["DATABASE_URL"] = "sqlite:///:memory:"
 os.environ["RATE_LIMIT_ENABLED"] = "false"
+os.environ["UI_ENABLED"] = "true"
 
 import pytest
 from cryptography.hazmat.primitives import serialization

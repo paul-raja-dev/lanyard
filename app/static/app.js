@@ -150,7 +150,7 @@ function renderLogin() {
             <input id="login-email" type="email" placeholder="Email Address" required autocomplete="email" />
           </div>
           <div class="underline-field">
-            <input id="login-password" type="password" placeholder="Password" required autocomplete="current-password" />
+            <input id="login-password" type="password" placeholder="Password" required maxlength="128" autocomplete="current-password" />
             <button type="button" id="toggle-login-pw" class="eye-btn" aria-label="Toggle password visibility">${eyeSvg(false)}</button>
           </div>
           <div class="auth-row">
@@ -221,11 +221,11 @@ function renderRegister() {
             <input id="reg-email" type="email" placeholder="Email Address" required autocomplete="email" />
           </div>
           <div class="underline-field">
-            <input id="reg-password" type="password" placeholder="Password" required minlength="6" autocomplete="new-password" />
+            <input id="reg-password" type="password" placeholder="Password (8+ chars, letter &amp; digit)" required minlength="8" maxlength="128" autocomplete="new-password" />
             <button type="button" id="toggle-reg-pw" class="eye-btn" aria-label="Toggle password visibility">${eyeSvg(false)}</button>
           </div>
           <div class="underline-field">
-            <input id="reg-confirm" type="password" placeholder="Confirm Password" required minlength="6" autocomplete="new-password" />
+            <input id="reg-confirm" type="password" placeholder="Confirm Password" required minlength="8" maxlength="128" autocomplete="new-password" />
           </div>
           <button id="reg-submit" type="submit" class="btn-primary" style="margin-top: 10px;">Sign Up</button>
         </form>

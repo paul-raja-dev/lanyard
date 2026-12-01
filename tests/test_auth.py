@@ -21,6 +21,42 @@ def test_register_creates_non_admin_user_and_rejects_duplicate(client):
     assert dup.status_code == 400
 
 
+def test_password_validation_blocks_too_short_too_long_and_weak(client, bootstrap_app):
+    # Too short (1 char)
+    short = client.post("/register", json={"email": "p1@example.com", "password": "a"})
+    assert short.status_code == 422
+
+    # Too long (100,000 chars -> Argon2 CPU-DoS risk)
+    huge = client.post(
+        "/register",
+        json={"email": "p2@example.com", "password": "A1" * 50000},
+    )
+    assert huge.status_code == 422
+
+    # Weak (letters only, no digit)
+    no_digit = client.post(
+        "/register", json={"email": "p3@example.com", "password": "onlyletters"}
+    )
+    assert no_digit.status_code == 422
+
+    # Weak (digits only, no letter)
+    no_letter = client.post(
+        "/register", json={"email": "p4@example.com", "password": "12345678"}
+    )
+    assert no_letter.status_code == 422
+
+    # Login also rejects >128 char password before touching Argon2
+    huge_login = client.post(
+        "/login",
+        json={
+            "email": "p1@example.com",
+            "password": "x" * 100000,
+            "client_id": bootstrap_app.client_id,
+        },
+    )
+    assert huge_login.status_code == 422
+
+
 def test_login_issues_rs256_jwt_with_rbac_claims(client, make_user, bootstrap_app):
     user = make_user(email="bob@example.com", role="user")
 

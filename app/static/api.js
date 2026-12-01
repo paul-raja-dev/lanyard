@@ -102,9 +102,17 @@ export async function apiFetch(path, options = {}, retry = true) {
   }
 
   if (!res.ok) {
-    const err = new Error(
-      (data && (data.detail || data.msg)) || `Request failed (${res.status})`
-    );
+    let message = `Request failed (${res.status})`;
+    if (data) {
+      if (Array.isArray(data.detail) && data.detail.length > 0) {
+        message = data.detail.map((e) => e.msg || String(e)).join("; ");
+      } else if (typeof data.detail === "string") {
+        message = data.detail;
+      } else if (typeof data.msg === "string") {
+        message = data.msg;
+      }
+    }
+    const err = new Error(message);
     err.status = res.status;
     err.data = data;
     throw err;
