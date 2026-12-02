@@ -61,7 +61,10 @@ lanyard/
 │   ├── test_apps_and_rbac.py
 │   ├── test_auth.py
 │   └── test_system_and_jwks.py
+├── .dockerignore
 ├── .env.example
+├── compose.yaml
+├── Dockerfile
 ├── requirements.txt
 ├── requirements-dev.txt
 └── README.md
@@ -117,6 +120,29 @@ uvicorn app.main:app --reload
 
 - **Web UI** (when `UI_ENABLED=true`): <http://localhost:8000>
 - **Swagger / OpenAPI Docs**: <http://localhost:8000/docs>
+
+---
+
+## Docker Compose
+
+Lanyard ships with a `Dockerfile` and `compose.yaml` that spin up the API (`web`), PostgreSQL 16 (`db`), and Redis 7 (`redis`) together:
+
+1. Ensure `.env` includes `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB` (plus `UI_ENABLED=true` if you want the Web UI enabled).
+2. Generate RSA keys locally (if not already present):
+   ```bash
+   python scripts/generate_keys.py --kid auth-key-1
+   ```
+3. Build and start all services:
+   ```bash
+   docker compose up -d --build
+   ```
+4. Apply database migrations and (optionally) create an admin user inside the container:
+   ```bash
+   docker compose exec web alembic upgrade head
+   docker compose exec web python scripts/create_admin.py --email admin@lanyard.dev --password "your-strong-password"
+   ```
+
+> **Tip:** After editing `.env` or `compose.yaml` (e.g. toggling `UI_ENABLED`), run `docker compose up -d web` to recreate `web` with the updated environment.
 
 ---
 
@@ -266,6 +292,7 @@ python -m pytest -v
 
 ## Security Notes
 
+- Passwords require **8–128 characters** with at least one letter and one digit (blocking weak passwords and Argon2 CPU-DoS payloads on `/register` and `/login`).
 - Refresh tokens are stored **hashed** (SHA-256); raw tokens never touch the database.
 - Access tokens expire in **15 minutes** by default; adjust via `ACCESS_TOKEN_EXPIRE_MINUTES`.
 - `POST /register` always creates `role="user"` with `is_admin=False`. Per-app roles are managed by app owners via `PATCH /apps/{client_id}/users/{user_id}/role`, and Lanyard admins are created only via `scripts/create_admin.py`.
